@@ -9,3 +9,5 @@ services:
     envVars:
       - key: ANTHROPIC_API_KEY
         sync: false
+      - key: APP_PASSWORD
+        sync: false

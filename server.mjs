@@ -2,6 +2,7 @@
 // - Phục vụ Index.html, chèn thêm /shim.js để trang dùng được claude.use("sample").
 // - POST /api/sample: gọi Claude API (stream) và trả về từng dòng NDJSON.
 import http from "node:http";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -110,8 +111,27 @@ async function handleSample(req, res) {
   res.end();
 }
 
+// Mật khẩu vào trang (HTTP Basic Auth). Đặt APP_PASSWORD trên Render; tên đăng nhập nhập gì cũng được.
+const APP_PASSWORD = process.env.APP_PASSWORD || "";
+if (!APP_PASSWORD) console.warn("Cảnh báo: chưa đặt APP_PASSWORD, ai có link cũng vào được trang.");
+
+function authorized(req) {
+  if (!APP_PASSWORD) return true;
+  const m = /^Basic\s+(.+)$/i.exec(req.headers.authorization || "");
+  if (!m) return false;
+  const decoded = Buffer.from(m[1], "base64").toString("utf8");
+  const pass = decoded.slice(decoded.indexOf(":") + 1);
+  const a = crypto.createHash("sha256").update(pass).digest();
+  const b = crypto.createHash("sha256").update(APP_PASSWORD).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
 http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
+  if (url.pathname !== "/healthz" && !authorized(req)) {
+    res.writeHead(401, { "www-authenticate": 'Basic realm="Xuong Agent", charset="UTF-8"', "content-type": "text/plain; charset=utf-8" });
+    return res.end("Cần mật khẩu để vào trang.");
+  }
   try {
     if (req.method === "POST" && url.pathname === "/api/sample") return await handleSample(req, res);
     if (req.method === "GET" && url.pathname === "/shim.js") {
